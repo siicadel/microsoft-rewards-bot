@@ -25,7 +25,7 @@ app.get('/api/accounts', (req, res) => {
     res.json(formattedAccounts);
 });
 
-// 1.1 Endpoint untuk menarik log aktivitas baru ke frontend
+// Endpoint untuk menarik log aktivitas baru ke frontend
 app.get('/api/logs', (req, res) => {
     const logs = getLatestLogs();
     res.json({ logs });
@@ -37,6 +37,7 @@ app.post('/api/action', async (req, res) => {
         const { action, emailFolder, customFolder } = req.body;
         let accounts = getStoredAccounts();
 
+        // A. Tambah Akun Baru
         if (action === 'add' && customFolder) {
             const targetEmail = customFolder.trim();
             const targetFolder = targetEmail.toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -62,6 +63,27 @@ app.post('/api/action', async (req, res) => {
             return res.json({ status: 'success', message: `Akun ${targetEmail} berhasil ditambahkan!` });
         }
 
+        // B. Hapus Akun
+        if (action === 'delete' && emailFolder) {
+            const targetIndex = accounts.findIndex(acc => acc.folderName === emailFolder);
+            if (targetIndex === -1) {
+                return res.json({ status: 'error', message: 'Akun tidak ditemukan!' });
+            }
+
+            const removedAcc = accounts.splice(targetIndex, 1)[0];
+            saveStoredAccounts(accounts);
+
+            const targetDir = path.join(__dirname, 'profiles', emailFolder);
+            if (fs.existsSync(targetDir)) {
+                try {
+                    fs.rmSync(targetDir, { recursive: true, force: true });
+                } catch (e) {}
+            }
+
+            return res.json({ status: 'success', message: `Akun ${removedAcc.email} berhasil dihapus dari sistem.` });
+        }
+
+        // C. Buka Akun (Manual via Ikon Play)
         if (action === 'open') {
             const targetAcc = accounts.find(acc => acc.folderName === emailFolder);
             if (!targetAcc) {
@@ -73,6 +95,7 @@ app.post('/api/action', async (req, res) => {
             return;
         }
 
+        // D. Jalankan Akun Dipilih
         if (action === 'single') {
             const targetAcc = accounts.find(acc => acc.folderName === emailFolder);
             if (!targetAcc) {
@@ -84,6 +107,7 @@ app.post('/api/action', async (req, res) => {
             return;
         }
 
+        // E. Jalankan Semua Akun (Antrean)
         if (action === 'all') {
             res.json({ status: 'success', message: 'Antrean semua akun sedang diproses secara bergantian...' });
             runQueue(accounts).catch(err => console.error("Error antrean:", err));
