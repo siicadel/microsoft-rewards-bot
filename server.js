@@ -1,126 +1,99 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
 const { getStoredAccounts, saveStoredAccounts } = require('./database');
 const { openProfileOnly, runQueue, runAutomationTask, getLatestLogs } = require('./bot');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 1. Endpoint untuk membaca daftar akun
+// Endpoint mendapatkan daftar akun
 app.get('/api/accounts', (req, res) => {
-    const accounts = getStoredAccounts();
-    const formattedAccounts = accounts.map(acc => ({
-        folderName: acc.folderName || acc.email,
-        email: acc.email,
-        points: acc.points || '0',
-        streak: acc.streak || '0 d',
-        claim: acc.claim || '0 pts',
-        search: acc.search || '0 / 60',
-        status: acc.status || 'Belum dijalankan'
-    }));
-    res.json(formattedAccounts);
-});
-
-// Endpoint untuk menarik log aktivitas baru ke frontend
-app.get('/api/logs', (req, res) => {
-    const logs = getLatestLogs();
-    res.json({ logs });
-});
-
-// 2. Endpoint Pemicu Aksi Berdasarkan Tombol
-app.post('/api/action', async (req, res) => {
     try {
-        const { action, emailFolder, customFolder } = req.body;
+        const accounts = getStoredAccounts();
+        res.json(accounts);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Endpoint menambah akun baru
+app.post('/api/accounts', (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) {
+            return res.status(400).json({ error: 'Email wajib diisi!' });
+        }
+
         let accounts = getStoredAccounts();
+        const folderName = `acc_${Date.now()}`;
+        
+        const newAccount = {
+            id: Date.now().toString(),
+            email,
+            folderName,
+            points: '0',
+            streak: '0 d',
+            claim: '0 pts',
+            search: '0 / 60',
+            status: 'Belum Dimulai'
+        };
 
-        // A. Tambah Akun Baru
-        if (action === 'add' && customFolder) {
-            const targetEmail = customFolder.trim();
-            const targetFolder = targetEmail.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        accounts.push(newAccount);
+        saveStoredAccounts(accounts);
+        res.json({ success: true, account: newAccount });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
 
-            const existing = accounts.find(acc => acc.folderName === targetFolder);
-            if (!existing) {
-                accounts.push({ 
-                    folderName: targetFolder, 
-                    email: targetEmail, 
-                    status: 'Belum dijalankan',
-                    points: '0',
-                    streak: '0 d',
-                    claim: '0 pts',
-                    search: '0 / 60'
-                });
-                saveStoredAccounts(accounts);
+// Endpoint membuka profil akun secara manual
+app.post('/api/accounts/open', async (req, res) => {
+    try {
+        const { folderName } = req.body;
+        const accounts = getStoredAccounts();
+        const account = accounts.find(a => a.folderName === folderName);
 
-                const targetDir = path.join(__dirname, 'profiles', targetFolder);
-                if (!fs.existsSync(targetDir)) {
-                    fs.mkdirSync(targetDir, { recursive: true });
-                }
-            }
-            return res.json({ status: 'success', message: `Akun ${targetEmail} berhasil ditambahkan!` });
+        if (!account) {
+            return res.status(404).json({ error: 'Akun tidak ditemukan!' });
         }
 
-        // B. Hapus Akun
-        if (action === 'delete' && emailFolder) {
-            const targetIndex = accounts.findIndex(acc => acc.folderName === emailFolder);
-            if (targetIndex === -1) {
-                return res.json({ status: 'error', message: 'Akun tidak ditemukan!' });
-            }
+        // Jalankan secara asynchronous tanpa memblokir respons HTTP
+        openProfileOnly(account);
+        res.json({ success: true, message: `Membuka browser untuk akun ${account.email}` });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
 
-            const removedAcc = accounts.splice(targetIndex, 1)[0];
-            saveStoredAccounts(accounts);
-
-            const targetDir = path.join(__dirname, 'profiles', emailFolder);
-            if (fs.existsSync(targetDir)) {
-                try {
-                    fs.rmSync(targetDir, { recursive: true, force: true });
-                } catch (e) {}
-            }
-
-            return res.json({ status: 'success', message: `Akun ${removedAcc.email} berhasil dihapus dari sistem.` });
+// Endpoint menjalankan otomatisasi antrean semua akun
+app.post('/api/automation/start-queue', async (req, res) => {
+    try {
+        const accounts = getStoredAccounts();
+        if (accounts.length === 0) {
+            return.status(400).json({ error: 'Tidak ada akun dalam antrean!' });
         }
 
-        // C. Buka Akun (Manual via Ikon Play)
-        if (action === 'open') {
-            const targetAcc = accounts.find(acc => acc.folderName === emailFolder);
-            if (!targetAcc) {
-                return res.json({ status: 'error', message: 'Akun tidak valid!' });
-            }
+        runQueue(accounts);
+        res.json({ success: true, message: 'Antrean otomatisasi telah dimulai di latar belakang.' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
 
-            res.json({ status: 'success', message: `Membuka profil untuk ${targetAcc.email} (Silakan login manual)...` });
-            openProfileOnly(targetAcc).catch(err => console.error("Error buka profil:", err));
-            return;
-        }
-
-        // D. Jalankan Akun Dipilih
-        if (action === 'single') {
-            const targetAcc = accounts.find(acc => acc.folderName === emailFolder);
-            if (!targetAcc) {
-                return res.json({ status: 'error', message: 'Akun tidak valid!' });
-            }
-
-            res.json({ status: 'success', message: `Menjalankan otomatisasi untuk ${targetAcc.email}...` });
-            runAutomationTask(targetAcc).catch(err => console.error("Error:", err));
-            return;
-        }
-
-        // E. Jalankan Semua Akun (Antrean)
-        if (action === 'all') {
-            res.json({ status: 'success', message: 'Antrean semua akun sedang diproses secara bergantian...' });
-            runQueue(accounts).catch(err => console.error("Error antrean:", err));
-            return;
-        }
-
-        return res.status(400).json({ status: 'error', message: 'Aksi tidak dikenal.' });
-    } catch (err) {
-        console.error('Server Error pada /api/action:', err);
-        return res.status(500).json({ status: 'error', message: 'Terjadi kesalahan internal pada server.' });
+// Endpoint mengambil log aktivitas terbaru untuk dashboard
+app.get('/api/logs', (req, res) => {
+    try {
+        const logs = getLatestLogs();
+        res.json({ logs });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
     }
 });
 
 app.listen(PORT, () => {
-    console.log(`Server bot berjalan di: http://localhost:${PORT}`);
+    console.log(`Server berjalan di http://localhost:${PORT}`);
 });

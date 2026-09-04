@@ -20,59 +20,37 @@ function getLatestLogs() {
     return logs;
 }
 
-// Fungsi untuk Mendapatkan Argumen Ekstensi yang Dioptimalkan untuk Chromium Playwright
-function getExtensionArguments() {
-    const extensionDir = path.join(__dirname, 'extensions'); 
-    
-    if (fs.existsSync(extensionDir)) {
-        const extensionFolders = fs.readdirSync(extensionDir, { withFileTypes: true })
-            .filter(dirent => dirent.isDirectory())
-            .map(dirent => dirent.name);
-
-        if (extensionFolders.length > 0) {
-            const targetExtensionFolder = path.join(extensionDir, extensionFolders[0]);
-            addLog(`Ekstensi lokal terdeteksi di: ${targetExtensionFolder}`);
-            
-            return [
-                `--load-extension=${targetExtensionFolder}`,
-                `--disable-extensions-except=${targetExtensionFolder}`
-            ];
-        }
-    } else {
-        addLog(`Peringatan: Folder 'extensions' tidak ditemukan! Pastikan foldernya bernama 'extensions'.`);
-    }
-    return [];
-}
-
 // 1. Fungsi Buka Akun (Manual dengan Ekstensi Lokal)
 async function openProfileOnly(accountObj) {
-    addLog(`Mempersiapkan direktori profil untuk ${accountObj.email}...`);
+    addLog(`Mempersiapkan profil untuk ${accountObj.email}...`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
-    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+    }
+
+    // Path absolut menuju folder ekstensi lokal Anda
+    const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
 
     try {
-        const extensionArgs = getExtensionArguments();
-
-        addLog(`Meluncurkan browser untuk akun: ${accountObj.email}...`);
+        addLog(`Meluncurkan Google Chrome dengan ekstensi termuat untuk: ${accountObj.email}...`);
+        
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
-            // PENTING: Jangan gunakan ignoreDefaultArgs yang menghapus flag ekstensi penting
-            ignoreDefaultArgs: ['--enable-automation'],
+            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            ignoreDefaultArgs: ['--disable-component-extensions-with-background-pages'],
             args: [
                 '--start-maximized',
                 '--disable-blink-features=AutomationControlled',
-                ...extensionArgs
+                `--disable-extensions-except=${pathToExtension}`,
+                `--load-extension=${pathToExtension}`
             ]
         });
-
-        // Jeda agar ekstensi sukses dimuat ke memori browser
-        await new Promise(resolve => setTimeout(resolve, 4000));
 
         const rewardsPage = await context.newPage();
         await rewardsPage.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
         addLog(`Berhasil membuka halaman Rewards untuk ${accountObj.email}`);
 
-        // Bersihkan tab ekstra / tab sambutan ekstensi
+        // Bersihkan tab ekstra
         await new Promise(resolve => setTimeout(resolve, 2000));
         const allPages = context.pages();
         for (const p of allPages) {
@@ -80,7 +58,7 @@ async function openProfileOnly(accountObj) {
                 try { await p.close(); } catch (e) {}
             }
         }
-        addLog(`Browser siap digunakan dengan ekstensi.`);
+        addLog(`Browser siap digunakan dengan ekstensi aktif.`);
 
         context.on('close', () => {
             addLog(`>>> BROWSER DITUTUP: Sesi manual untuk akun ${accountObj.email} telah diakhiri. <<<`);
@@ -110,18 +88,22 @@ async function runQueue(accounts) {
 async function runAutomationTask(accountObj) {
     addLog(`Memulai tugas otomatisasi penuh untuk: ${accountObj.email}`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
-    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+    }
+
+    const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
 
     try {
-        const extensionArgs = getExtensionArguments();
-
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
-            ignoreDefaultArgs: ['--enable-automation'],
+            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            ignoreDefaultArgs: ['--disable-component-extensions-with-background-pages'],
             args: [
                 '--start-maximized',
                 '--disable-blink-features=AutomationControlled',
-                ...extensionArgs
+                `--disable-extensions-except=${pathToExtension}`,
+                `--load-extension=${pathToExtension}`
             ]
         });
 
