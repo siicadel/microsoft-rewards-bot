@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "folderName": "a",
+    "email": "A",
+    "status": "Belum dijalankan",
+    "points": "0",
+    "streak": "0 d",
+    "claim": "0 pts",
+    "search": "0 / 60"
+  }
+]

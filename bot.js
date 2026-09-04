@@ -20,38 +20,70 @@ function getLatestLogs() {
     return logs;
 }
 
-// 1. Fungsi Buka Akun (Murni Bersih: Tanpa Ekstensi, 1 Tab)
+// Fungsi untuk Mendapatkan Argumen Ekstensi yang Dioptimalkan untuk Chromium Playwright
+function getExtensionArguments() {
+    const extensionDir = path.join(__dirname, 'extensions'); 
+    
+    if (fs.existsSync(extensionDir)) {
+        const extensionFolders = fs.readdirSync(extensionDir, { withFileTypes: true })
+            .filter(dirent => dirent.isDirectory())
+            .map(dirent => dirent.name);
+
+        if (extensionFolders.length > 0) {
+            const targetExtensionFolder = path.join(extensionDir, extensionFolders[0]);
+            addLog(`Ekstensi lokal terdeteksi di: ${targetExtensionFolder}`);
+            
+            return [
+                `--load-extension=${targetExtensionFolder}`,
+                `--disable-extensions-except=${targetExtensionFolder}`
+            ];
+        }
+    } else {
+        addLog(`Peringatan: Folder 'extensions' tidak ditemukan! Pastikan foldernya bernama 'extensions'.`);
+    }
+    return [];
+}
+
+// 1. Fungsi Buka Akun (Manual dengan Ekstensi Lokal)
 async function openProfileOnly(accountObj) {
     addLog(`Mempersiapkan direktori profil untuk ${accountObj.email}...`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
     if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
     try {
-        addLog(`Meluncurkan browser untuk akun: ${accountObj.email} (Tanpa Ekstensi)`);
+        const extensionArgs = getExtensionArguments();
+
+        addLog(`Meluncurkan browser untuk akun: ${accountObj.email}...`);
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
+            // PENTING: Jangan gunakan ignoreDefaultArgs yang menghapus flag ekstensi penting
             ignoreDefaultArgs: ['--enable-automation'],
-            args: ['--start-maximized', '--disable-blink-features=AutomationControlled']
+            args: [
+                '--start-maximized',
+                '--disable-blink-features=AutomationControlled',
+                ...extensionArgs
+            ]
         });
 
-        // Jeda agar profil memuat data dengan stabil
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        // Jeda agar ekstensi sukses dimuat ke memori browser
+        await new Promise(resolve => setTimeout(resolve, 4000));
 
         const rewardsPage = await context.newPage();
         await rewardsPage.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
         addLog(`Berhasil membuka halaman Rewards untuk ${accountObj.email}`);
 
-        // Bersihkan tab ekstra jika ada
+        // Bersihkan tab ekstra / tab sambutan ekstensi
+        await new Promise(resolve => setTimeout(resolve, 2000));
         const allPages = context.pages();
         for (const p of allPages) {
             if (p !== rewardsPage) {
                 try { await p.close(); } catch (e) {}
             }
         }
-        addLog(`Tab sampah ditutup. Browser sekarang bersih (1 tab).`);
+        addLog(`Browser siap digunakan dengan ekstensi.`);
 
         context.on('close', () => {
-            addLog(`>>> BROWSER DITUTUP: Sesi manual untuk akun ${accountObj.email} telah diakhiri oleh pengguna. <<<`);
+            addLog(`>>> BROWSER DITUTUP: Sesi manual untuk akun ${accountObj.email} telah diakhiri. <<<`);
         });
 
     } catch (e) {
@@ -74,20 +106,26 @@ async function runQueue(accounts) {
     addLog(`=== [ANTREAN SELESAI] Seluruh antrean akun telah selesai dijalankan! ===`);
 }
 
-// 2. Fungsi Otomatisasi Penuh (Tanpa Ekstensi)
+// 2. Fungsi Otomatisasi Penuh
 async function runAutomationTask(accountObj) {
     addLog(`Memulai tugas otomatisasi penuh untuk: ${accountObj.email}`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
     if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
     try {
+        const extensionArgs = getExtensionArguments();
+
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             ignoreDefaultArgs: ['--enable-automation'],
-            args: ['--start-maximized', '--disable-blink-features=AutomationControlled']
+            args: [
+                '--start-maximized',
+                '--disable-blink-features=AutomationControlled',
+                ...extensionArgs
+            ]
         });
 
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await new Promise(resolve => setTimeout(resolve, 4000));
         let pages = context.pages();
         let rewardsPage = null;
 
@@ -111,13 +149,13 @@ async function runAutomationTask(accountObj) {
             }
         }
 
-        addLog(`Menunggu proses halaman selesai...`);
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        addLog(`Menunggu proses ekstensi berjalan...`);
+        await new Promise(resolve => setTimeout(resolve, 10000));
 
         addLog(`Melakukan verifikasi dan pembaruan status akhir akun...`);
         await rewardsPage.bringToFront();
         await rewardsPage.reload({ waitUntil: 'domcontentloaded' });
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, 4000));
 
         const detailedStatus = await rewardsPage.evaluate(() => {
             const bodyText = document.body.innerText;
@@ -141,7 +179,7 @@ async function runAutomationTask(accountObj) {
                 streak,
                 claim,
                 search,
-                status: 'Selesai'
+                status: 'Selesai Sempurna'
             };
         });
 
