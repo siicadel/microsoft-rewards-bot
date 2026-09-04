@@ -3,7 +3,6 @@ const path = require('path');
 const fs = require('fs');
 const { getStoredAccounts, saveStoredAccounts } = require('./database');
 
-// Variabel penampung log sementara untuk dikirim ke frontend
 let globalLogs = [];
 
 function addLog(message) {
@@ -20,24 +19,27 @@ function getLatestLogs() {
     return logs;
 }
 
-// 1. Fungsi Buka Akun (Manual dengan Ekstensi Lokal)
+// 1. Fungsi Membuka Profil Bersih (Manual / Pengecekan)
 async function openProfileOnly(accountObj) {
-    addLog(`Mempersiapkan profil untuk ${accountObj.email}...`);
+    addLog(`Membuka profil untuk: ${accountObj.email}...`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
+
     if (!fs.existsSync(targetDir)) {
         fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    // Path absolut menuju folder ekstensi lokal Anda
+    // Path menuju folder ekstensi lokal di dalam proyek
     const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
 
     try {
-        addLog(`Meluncurkan Google Chrome dengan ekstensi termuat untuk: ${accountObj.email}...`);
-        
-        const context = await chromium.launchPersistentContext(targetDir, {
+const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            ignoreDefaultArgs: ['--disable-component-extensions-with-background-pages'],
+            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
+            ignoreDefaultArgs: [
+                '--disable-component-extensions-with-background-pages',
+                '--enable-automation'
+            ],
             args: [
                 '--start-maximized',
                 '--disable-blink-features=AutomationControlled',
@@ -46,22 +48,12 @@ async function openProfileOnly(accountObj) {
             ]
         });
 
-        const rewardsPage = await context.newPage();
-        await rewardsPage.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
-        addLog(`Berhasil membuka halaman Rewards untuk ${accountObj.email}`);
-
-        // Bersihkan tab ekstra
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        const allPages = context.pages();
-        for (const p of allPages) {
-            if (p !== rewardsPage) {
-                try { await p.close(); } catch (e) {}
-            }
-        }
-        addLog(`Browser siap digunakan dengan ekstensi aktif.`);
+        const page = await context.newPage();
+        await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
+        addLog(`Browser untuk ${accountObj.email} berhasil dibuka. Silakan lakukan login manual jika diperlukan.`);
 
         context.on('close', () => {
-            addLog(`>>> BROWSER DITUTUP: Sesi manual untuk akun ${accountObj.email} telah diakhiri. <<<`);
+            addLog(`>>> BROWSER DITUTUP: Sesi untuk ${accountObj.email} telah diakhiri. <<<`);
         });
 
     } catch (e) {
@@ -69,25 +61,66 @@ async function openProfileOnly(accountObj) {
     }
 }
 
-// Fungsi Antrean Semua Akun
+// 2. Fungsi Tambah Akun & Langsung Membuka Browser Bersih
+async function createAndOpenNewProfile(accountObj) {
+    addLog(`Membuat profil baru dan membuka browser untuk: ${accountObj.email}...`);
+    const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
+
+    if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+    }
+
+    const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
+
+    try {
+const context = await chromium.launchPersistentContext(targetDir, {
+            headless: false,
+            executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
+            ignoreDefaultArgs: [
+                '--disable-component-extensions-with-background-pages',
+                '--enable-automation'
+            ],
+            args: [
+                '--start-maximized',
+                '--disable-blink-features=AutomationControlled',
+                `--disable-extensions-except=${pathToExtension}`,
+                `--load-extension=${pathToExtension}`
+            ]
+        });
+
+        const page = await context.newPage();
+        await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
+        addLog(`Browser siap. Silakan login akun Microsoft Rewards Anda. Sesi akan tersimpan otomatis.`);
+
+        context.on('close', () => {
+            addLog(`>>> BROWSER AKUN BARU DITUTUP: ${accountObj.email} <<<`);
+        });
+
+    } catch (e) {
+        addLog(`Gagal membuka browser untuk akun baru ${accountObj.email}: ${e.message}`);
+    }
+}
+
+// 3. Fungsi Antrean Otomatisasi
 async function runQueue(accounts) {
     addLog(`Memulai antrean otomatisasi untuk ${accounts.length} akun...`);
     for (const acc of accounts) {
-        addLog(`--- [ANTREAN] Memproses akun: ${acc.email} ---`);
-        try {
-            await runAutomationTask(acc);
+        try { 
+            await runAutomationTask(acc); 
         } catch (e) {
-            addLog(`Gagal pada antrean akun ${acc.email}: ${e.message}`);
+            addLog(`Error pada antrean ${acc.email}: ${e.message}`);
         }
         await new Promise(r => setTimeout(r, 5000));
     }
-    addLog(`=== [ANTREAN SELESAI] Seluruh antrean akun telah selesai dijalankan! ===`);
+    addLog(`=== Seluruh Antrean Selesai ===`);
 }
 
-// 2. Fungsi Otomatisasi Penuh
+// 4. Fungsi Tugas Otomatisasi Penuh
 async function runAutomationTask(accountObj) {
-    addLog(`Memulai tugas otomatisasi penuh untuk: ${accountObj.email}`);
+    addLog(`Memulai tugas otomatisasi untuk: ${accountObj.email}`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
+
     if (!fs.existsSync(targetDir)) {
         fs.mkdirSync(targetDir, { recursive: true });
     }
@@ -98,7 +131,11 @@ async function runAutomationTask(accountObj) {
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            ignoreDefaultArgs: ['--disable-component-extensions-with-background-pages'],
+            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
+            ignoreDefaultArgs: [
+                '--disable-component-extensions-with-background-pages',
+                '--enable-automation'
+            ],
             args: [
                 '--start-maximized',
                 '--disable-blink-features=AutomationControlled',
@@ -106,98 +143,40 @@ async function runAutomationTask(accountObj) {
                 `--load-extension=${pathToExtension}`
             ]
         });
-
-        await new Promise(resolve => setTimeout(resolve, 4000));
-        let pages = context.pages();
-        let rewardsPage = null;
-
-        for (const p of pages) {
-            if (p.url().includes('rewards.bing.com')) {
-                rewardsPage = p;
-                break;
-            }
+        
+        const page = context.pages()[0] || await context.newPage();
+        if (!page.url().includes('rewards.bing.com')) {
+            await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
         }
 
-        if (!rewardsPage) {
-            rewardsPage = pages.length > 0 ? pages[0] : await context.newPage();
-            await rewardsPage.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
-        }
+        addLog(`Menunggu ekstensi berjalan...`);
+        await new Promise(r => setTimeout(r, 10000));
+        await page.reload({ waitUntil: 'domcontentloaded' });
 
-        // Bersihkan tab sampah
-        pages = context.pages();
-        for (const p of pages) {
-            if (p !== rewardsPage) {
-                try { await p.close(); } catch (e) {}
-            }
-        }
-
-        addLog(`Menunggu proses ekstensi berjalan...`);
-        await new Promise(resolve => setTimeout(resolve, 10000));
-
-        addLog(`Melakukan verifikasi dan pembaruan status akhir akun...`);
-        await rewardsPage.bringToFront();
-        await rewardsPage.reload({ waitUntil: 'domcontentloaded' });
-        await new Promise(resolve => setTimeout(resolve, 4000));
-
-        const detailedStatus = await rewardsPage.evaluate(() => {
-            const bodyText = document.body.innerText;
-            const pointsEl = document.querySelector('p.c-subheading, .points-counter, [id*="points"]');
-            const points = pointsEl ? pointsEl.innerText.trim().replace(/[^\d]/g, '') : '0';
-            
-            let streak = '0 d';
-            const matchStreak = bodyText.match(/(\d+)\s*(days|day|hari)/i);
-            if (matchStreak) streak = `${matchStreak[1]} d`;
-
-            let claim = '0 pts';
-            const matchClaim = bodyText.match(/ready to claim[:\s]*(\d+)/i);
-            if (matchClaim) claim = `${matchClaim[1]} pts`;
-
-            let search = '0 / 60';
-            const matchSearch = bodyText.match(/(\d+)\s*\/\s*(\d+)/);
-            if (matchSearch) search = `${matchSearch[1]} / ${matchSearch[2]}`;
-
-            return {
-                points: Number(points).toLocaleString('en-US'),
-                streak,
-                claim,
-                search,
-                status: 'Selesai Sempurna'
-            };
+        const status = await page.evaluate(() => {
+            const body = document.body.innerText;
+            const pts = document.querySelector('p.c-subheading, .points-counter')?.innerText.replace(/[^\d]/g, '') || '0';
+            return { points: Number(pts).toLocaleString('en-US'), status: 'Selesai Sempurna' };
         });
 
         let accounts = getStoredAccounts();
-        const accIndex = accounts.findIndex(a => a.folderName === accountObj.folderName);
-        if (accIndex !== -1) {
-            accounts[accIndex].points = detailedStatus.points;
-            accounts[accIndex].streak = detailedStatus.streak;
-            accounts[accIndex].claim = detailedStatus.claim;
-            accounts[accIndex].search = detailedStatus.search;
-            accounts[accIndex].status = detailedStatus.status;
+        const idx = accounts.findIndex(a => a.folderName === accountObj.folderName);
+        if (idx !== -1) {
+            accounts[idx].points = status.points;
+            accounts[idx].status = status.status;
             saveStoredAccounts(accounts);
         }
-
-        addLog(`Status akun ${accountObj.email} berhasil diperbarui.`);
-
-        context.on('close', () => {
-            addLog(`>>> BROWSER DITUTUP: Sesi untuk akun ${accountObj.email} telah diakhiri. <<<`);
-        });
 
         await context.close();
-
     } catch (error) {
-        addLog(`Kesalahan pada otomatisasi akun ${accountObj.email}: ${error.message}`);
-        let accounts = getStoredAccounts();
-        const accIndex = accounts.findIndex(a => a.folderName === accountObj.folderName);
-        if (accIndex !== -1) {
-            accounts[accIndex].status = 'Error / Perlu Manual';
-            saveStoredAccounts(accounts);
-        }
+        addLog(`Error otomatisasi ${accountObj.email}: ${error.message}`);
     }
 }
 
-module.exports = {
-    openProfileOnly,
-    runQueue,
-    runAutomationTask,
-    getLatestLogs
+module.exports = { 
+    openProfileOnly, 
+    createAndOpenNewProfile,
+    runQueue, 
+    runAutomationTask, 
+    getLatestLogs 
 };

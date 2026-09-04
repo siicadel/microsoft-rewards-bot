@@ -42,10 +42,16 @@
         .app-header {
             display: flex;
             align-items: center;
+            justify-content: space-between;
             padding: 20px 40px;
             background-color: var(--card-bg);
             border-bottom: 1px solid var(--border-color);
             box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
         }
 
         .header-icon-container {
@@ -69,6 +75,27 @@
             font-weight: 700;
             color: var(--text-main);
             margin: 0;
+        }
+
+        .btn-refresh {
+            background-color: #2c2c2c;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.3s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-refresh:hover {
+            background-color: var(--accent-blue);
+            border-color: var(--accent-blue);
+            color: white;
         }
 
         .dashboard-container {
@@ -325,8 +352,14 @@
 <body>
 
     <header class="app-header">
-        <div class="header-icon-container">$</div>
-        <h1 class="header-title">MICROSOFT REWARDS BOT by ALVMS</h1>
+        <div class="header-left">
+            <div class="header-icon-container">$</div>
+            <h1 class="header-title">MICROSOFT REWARDS BOT by ALVMS</h1>
+        </div>
+        <button class="btn-refresh" onclick="loadAccountsData()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+            Refresh Data
+        </button>
     </header>
 
     <main class="dashboard-container">
@@ -448,9 +481,12 @@ Menunggu perintah...</textarea>
             }
         }
 
+        // Muat data saat pertama kali dibuka
         window.addEventListener('DOMContentLoaded', loadAccountsData);
 
-        // Fungsi untuk membuka akun manual via tombol Play di tabel
+        // Otomatis refresh data setiap 10 detik
+        setInterval(loadAccountsData, 10000);
+
         async function openAccountManual(folderName, email) {
             appendLog(`Membuka profil untuk: ${email} (Silakan login manual)...`);
             try {
@@ -466,11 +502,8 @@ Menunggu perintah...</textarea>
             }
         }
 
-        // Fungsi untuk menghapus akun via tombol Tempat Sampah
         async function deleteAccount(folderName, email) {
-            if (!confirm(`Apakah Anda yakin ingin menghapus akun ${email}? Tindakan ini juga akan membersihkan folder profilnya.`)) {
-                return;
-            }
+            if (!confirm(`Apakah Anda yakin ingin menghapus akun ${email}?`)) return;
 
             appendLog(`Menghapus akun ${email}...`);
             try {
@@ -487,7 +520,6 @@ Menunggu perintah...</textarea>
             }
         }
 
-        // Polling log berkala dari server
         async function fetchServerLogs() {
             try {
                 const res = await fetch('/api/logs');
@@ -504,10 +536,10 @@ Menunggu perintah...</textarea>
         setInterval(fetchServerLogs, 2000);
 
         document.getElementById('btnAddAccount').addEventListener('click', async function() {
-            const emailInput = prompt('Masukkan alamat email akun Microsoft Rewards baru:');
+            const emailInput = prompt('Masukkan nama/email akun atau nama folder profil (misal: AKUN 1):');
             if (!emailInput || emailInput.trim() === '') return;
 
-            appendLog(`Menambahkan akun baru: ${emailInput}...`);
+            appendLog(`Menambahkan akun: ${emailInput}...`);
             try {
                 const res = await fetch('/api/action', {
                     method: 'POST',
@@ -531,7 +563,7 @@ Menunggu perintah...</textarea>
                 return;
             }
 
-            appendLog(`Memulai otomatisasi penuh untuk: ${selectedEmail}...`);
+            appendLog(`Memulai otomatisasi untuk: ${selectedEmail}...`);
             try {
                 const res = await fetch('/api/action', {
                     method: 'POST',
@@ -540,7 +572,6 @@ Menunggu perintah...</textarea>
                 });
                 const data = await res.json();
                 appendLog(data.message);
-
                 setTimeout(loadAccountsData, 10000);
             } catch (e) {
                 appendLog(`Error: ${e.message}`);
