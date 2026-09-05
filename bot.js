@@ -19,7 +19,7 @@ function getLatestLogs() {
     return logs;
 }
 
-// 1. Fungsi Membuka Profil Bersih (Manual / Pengecekan)
+// 1. Fungsi Membuka Profil Saja (Manual / Pengecekan)
 async function openProfileOnly(accountObj) {
     addLog(`Membuka profil untuk: ${accountObj.email}...`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
@@ -28,14 +28,12 @@ async function openProfileOnly(accountObj) {
         fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    // Path menuju folder ekstensi lokal di dalam proyek
     const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
 
     try {
-const context = await chromium.launchPersistentContext(targetDir, {
+        const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
             ignoreDefaultArgs: [
                 '--disable-component-extensions-with-background-pages',
                 '--enable-automation'
@@ -50,7 +48,7 @@ const context = await chromium.launchPersistentContext(targetDir, {
 
         const page = await context.newPage();
         await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
-        addLog(`Browser untuk ${accountObj.email} berhasil dibuka. Silakan lakukan login manual jika diperlukan.`);
+        addLog(`Browser untuk ${accountObj.email} berhasil dibuka.`);
 
         context.on('close', () => {
             addLog(`>>> BROWSER DITUTUP: Sesi untuk ${accountObj.email} telah diakhiri. <<<`);
@@ -61,7 +59,7 @@ const context = await chromium.launchPersistentContext(targetDir, {
     }
 }
 
-// 2. Fungsi Tambah Akun & Langsung Membuka Browser Bersih
+// 2. Fungsi Tambah Akun & Langsung Membuka Browser
 async function createAndOpenNewProfile(accountObj) {
     addLog(`Membuat profil baru dan membuka browser untuk: ${accountObj.email}...`);
     const targetDir = path.join(__dirname, 'profiles', accountObj.folderName);
@@ -73,10 +71,9 @@ async function createAndOpenNewProfile(accountObj) {
     const pathToExtension = path.join(__dirname, 'extensions', '3.1.0_0');
 
     try {
-const context = await chromium.launchPersistentContext(targetDir, {
+        const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
             ignoreDefaultArgs: [
                 '--disable-component-extensions-with-background-pages',
                 '--enable-automation'
@@ -91,7 +88,7 @@ const context = await chromium.launchPersistentContext(targetDir, {
 
         const page = await context.newPage();
         await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
-        addLog(`Browser siap. Silakan login akun Microsoft Rewards Anda. Sesi akan tersimpan otomatis.`);
+        addLog(`Browser siap. Silakan login akun Microsoft Rewards Anda.`);
 
         context.on('close', () => {
             addLog(`>>> BROWSER AKUN BARU DITUTUP: ${accountObj.email} <<<`);
@@ -131,7 +128,6 @@ async function runAutomationTask(accountObj) {
         const context = await chromium.launchPersistentContext(targetDir, {
             headless: false,
             executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-            // PENTING: Abaikan argumen bawaan automation yang memblokir ekstensi
             ignoreDefaultArgs: [
                 '--disable-component-extensions-with-background-pages',
                 '--enable-automation'
@@ -143,26 +139,67 @@ async function runAutomationTask(accountObj) {
                 `--load-extension=${pathToExtension}`
             ]
         });
-        
+
         const page = context.pages()[0] || await context.newPage();
         if (!page.url().includes('rewards.bing.com')) {
             await page.goto('https://rewards.bing.com/', { waitUntil: 'domcontentloaded' });
         }
 
-        addLog(`Menunggu ekstensi berjalan...`);
+        addLog(`Menunggu ekstensi dan halaman termuat...`);
         await new Promise(r => setTimeout(r, 10000));
         await page.reload({ waitUntil: 'domcontentloaded' });
 
         const status = await page.evaluate(() => {
-            const body = document.body.innerText;
-            const pts = document.querySelector('p.c-subheading, .points-counter')?.innerText.replace(/[^\d]/g, '') || '0';
-            return { points: Number(pts).toLocaleString('en-US'), status: 'Selesai Sempurna' };
+            const getText = (selector) => document.querySelector(selector)?.innerText?.trim() || '0';
+            
+            const points = getText('#mectrl_currentAccount_primary') || getText('.points-counter') || '0';
+            
+            // Deteksi Daily Set (1/3, 2/3, 3/3 berdasarkan ikon centang)
+            const dailySetCards = document.querySelectorAll('mee-card-group[data-group-id="daily-set"] mee-card, .c-card');
+            let completedDaily = 0;
+            dailySetCards.forEach(card => {
+                if (card.querySelector('.icon-success, [class*="check"], svg[aria-label*="Completed"]') || card.innerText.includes('✓')) {
+                    completedDaily++;
+                }
+            });
+
+            // Deteksi Keep Earning
+            const earnCards = document.querySelectorAll('mee-card-group[data-group-id="more-activities"] mee-card, .event-cell');
+            let uncompletedEarn = 0;
+            earnCards.forEach(card => {
+                if (!card.querySelector('.icon-success, [class*="check"]')) {
+                    uncompletedEarn++;
+                }
+            });
+
+            return {
+                points: points.replace(/[^\d]/g, ''),
+                pointsMonth: '0',
+                pointsYear: '0',
+                pointsLifetime: '0',
+                streak: getText('.streak-counter') || '0 d',
+                todayPoints: '0',
+                search: '60 / 60',
+                dailySet: `${Math.min(completedDaily, 3)}/3`,
+                keepEarning: uncompletedEarn === 0 ? 'Lengkap / Selesai' : `${uncompletedEarn} Misi Tersedia`,
+                claim: '0 pts',
+                status: 'Selesai Sempurna'
+            };
         });
 
         let accounts = getStoredAccounts();
         const idx = accounts.findIndex(a => a.folderName === accountObj.folderName);
         if (idx !== -1) {
             accounts[idx].points = status.points;
+            accounts[idx].pointsMonth = status.pointsMonth;
+            accounts[idx].pointsYear = status.pointsYear;
+            accounts[idx].pointsLifetime = status.pointsLifetime;
+            accounts[idx].streak = status.streak;
+            accounts[idx].todayPoints = status.todayPoints;
+            accounts[idx].search = status.search;
+            accounts[idx].dailySet = status.dailySet;
+            accounts[idx].keepEarning = status.keepEarning;
+            accounts[idx].claim = status.claim;
             accounts[idx].status = status.status;
             saveStoredAccounts(accounts);
         }

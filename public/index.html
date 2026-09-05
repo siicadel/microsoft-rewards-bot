@@ -21,8 +21,6 @@
             --hover-blue: #64b5f6;
             --hover-green: #43a047;
             --hover-purple: #9575cd;
-            --hover-orange: #f59e0b;
-            --hover-red: #f87171;
             --log-text: #66bb6a;
             --dollar-green: #4ade80;
             --streak-orange: #f97316;
@@ -291,52 +289,19 @@
         .rewards-status-card {
             background-color: var(--card-bg);
             border-radius: 12px;
-            border: 1px solid var(--border-color);
+            border: 1px solid var(--accent-blue);
             padding: 25px 30px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+            box-shadow: 0 4px 12px rgba(30, 136, 229, 0.15);
             text-align: left;
         }
 
         .status-box-title {
             font-size: 17px;
             font-weight: 600;
-            color: var(--text-main);
-            margin-bottom: 20px;
-            border-bottom: 1px solid var(--border-color);
-            padding-bottom: 12px;
-        }
-
-        .accounts-table {
-            width: 100%;
-            border-collapse: collapse;
-            text-align: left;
-            font-size: 14px;
-        }
-
-        .accounts-table th {
-            color: var(--text-muted);
-            background-color: var(--sub-card-bg);
-            padding: 12px 15px;
-            font-weight: 600;
-            border-bottom: 1px solid var(--border-color);
-            text-transform: uppercase;
-            font-size: 11px;
-            letter-spacing: 0.5px;
-        }
-
-        .accounts-table td {
-            padding: 14px 15px;
-            border-bottom: 1px solid var(--border-color);
-            color: var(--text-main);
-        }
-
-        .accounts-table tr:last-child td {
-            border-bottom: none;
-        }
-
-        .badge-email {
             color: var(--accent-blue);
-            font-weight: 500;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--accent-blue);
+            padding-bottom: 12px;
         }
 
         .val-points { color: var(--dollar-green); font-weight: 700; }
@@ -397,31 +362,16 @@ Menunggu perintah...</textarea>
         </div>
 
         <div class="rewards-status-card">
-            <h3 class="status-box-title">Ringkasan Status Semua Akun</h3>
-            <table class="accounts-table">
-                <thead>
-                    <tr>
-                        <th>Akun Email</th>
-                        <th>Available Points</th>
-                        <th>Daily Streak</th>
-                        <th>Ready to Claim</th>
-                        <th>Bing Search</th>
-                        <th>Daily Set & Keep Earning</th>
-                        <th style="text-align: center; width: 110px;">Aksi</th>
-                    </tr>
-                </thead>
-                <tbody id="accountsTableBody">
-                    <tr>
-                        <td colspan="7" style="text-align: center; color: var(--text-muted);">Memuat data dari server...</td>
-                    </tr>
-                </tbody>
-            </table>
+            <h3 class="status-box-title">Panel Status Semua Akun</h3>
+            <div id="statusPanelsContainer" style="display: flex; flex-direction: column; gap: 20px;">
+                <div style="text-align: center; color: var(--text-muted); padding: 20px;">Memuat data dari server...</div>
+            </div>
         </div>
     </main>
 
     <script>
         const accountSelect = document.getElementById('accountSelect');
-        const accountsTableBody = document.getElementById('accountsTableBody');
+        const statusPanelsContainer = document.getElementById('statusPanelsContainer');
 
         async function loadAccountsData() {
             try {
@@ -431,7 +381,7 @@ Menunggu perintah...</textarea>
                 accountSelect.innerHTML = '';
                 if (!accounts || accounts.length === 0) {
                     accountSelect.innerHTML = '<option value="">Tidak ada akun terdaftar</option>';
-                    accountsTableBody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">Belum ada akun yang ditambahkan.</td></tr>';
+                    statusPanelsContainer.innerHTML = '<div style="text-align: center; color: var(--text-muted); padding: 20px;">Belum ada akun yang ditambahkan.</div>';
                     return;
                 }
 
@@ -442,53 +392,48 @@ Menunggu perintah...</textarea>
                     accountSelect.appendChild(option);
                 });
 
-                accountsTableBody.innerHTML = '';
+                statusPanelsContainer.innerHTML = '';
                 accounts.forEach(acc => {
-                    const tr = document.createElement('tr');
-                    const isComplete = acc.status && (acc.status.includes('Sempurna') || acc.status.includes('Selesai'));
-                    const statusColor = isComplete ? '#4ade80' : '#fca5a5';
-                    const statusText = isComplete ? '✓ Selesai Sempurna' : (acc.status || 'Belum dijalankan');
+                    const panel = document.createElement('div');
+                    panel.style.cssText = "background-color: var(--sub-card-bg); border: 1px solid var(--accent-blue); border-radius: 10px; padding: 20px; box-shadow: 0 2px 8px rgba(30, 136, 229, 0.15); display: flex; flex-direction: column; gap: 15px;";
 
-                    tr.innerHTML = `
-                        <td class="badge-email">${acc.email}</td>
-                        <td class="val-points">${acc.points || '0'}</td>
-                        <td class="val-streak">🔥 ${acc.streak || '0 d'}</td>
-                        <td>${acc.claim || '0 pts'}</td>
-                        <td>${acc.search || '0 / 60'}</td>
-                        <td style="color: ${statusColor}; font-weight: 500;">${statusText}</td>
-                        <td style="text-align: center;">
+                    panel.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                            <span style="font-size: 16px; font-weight: 700; color: var(--accent-blue);">AKUN: ${acc.email}</span>
                             <div class="action-buttons-group">
                                 <button class="btn-action-icon btn-play-icon" onclick="openAccountManual('${acc.folderName}', '${acc.email}')" title="Buka Akun (Manual)">
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                                    </svg>
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                 </button>
                                 <button class="btn-action-icon btn-delete-icon" onclick="deleteAccount('${acc.folderName}', '${acc.email}')" title="Hapus Akun">
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <polyline points="3 6 5 6 21 6"></polyline>
-                                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                                        <line x1="10" y1="11" x2="10" y2="17"></line>
-                                        <line x1="14" y1="11" x2="14" y2="17"></line>
-                                    </svg>
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                                 </button>
                             </div>
-                        </td>
+                        </div>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; font-size: 13px;">
+                            <div><strong>AVAILABLE POINTS:</strong> <span class="val-points">${acc.points || '0'}</span></div>
+                            <div><strong>POINTS THIS MONTH:</strong> <span style="color: var(--text-main);">${acc.pointsMonth || '0'}</span></div>
+                            <div><strong>POINTS THIS YEAR:</strong> <span style="color: var(--text-main);">${acc.pointsYear || '0'}</span></div>
+                            <div><strong>POINTS LIFETIME:</strong> <span style="color: var(--text-main);">${acc.pointsLifetime || '0'}</span></div>
+                            <div><strong>DAILY STRIKE:</strong> <span class="val-streak">🔥 ${acc.streak || '0 d'}</span></div>
+                            <div><strong>TODAY'S POINTS:</strong> <span style="color: var(--dollar-green);">+${acc.todayPoints || '0'}</span></div>
+                            <div><strong>BING SEARCH:</strong> <span style="color: var(--accent-blue);">${acc.search || '0 / 60'}</span></div>
+                            <div><strong>DAILY SET:</strong> <span style="color: var(--accent-orange);">${acc.dailySet || '0/3'}</span></div>
+                            <div><strong>KEEP EARNING:</strong> <span style="color: ${acc.keepEarning === 'Lengkap / Selesai' ? 'var(--dollar-green)' : 'var(--accent-red)'};">${acc.keepEarning || 'Belum Dicek'}</span></div>
+                            <div><strong>CLAIM POINTS:</strong> <span style="color: var(--dollar-green);">${acc.claim || '0 pts'}</span></div>
+                        </div>
                     `;
-                    accountsTableBody.appendChild(tr);
+                    statusPanelsContainer.appendChild(panel);
                 });
             } catch (err) {
                 console.error('Gagal memuat data akun:', err);
             }
         }
 
-        // Muat data saat pertama kali dibuka
         window.addEventListener('DOMContentLoaded', loadAccountsData);
-
-        // Otomatis refresh data setiap 10 detik
         setInterval(loadAccountsData, 10000);
 
         async function openAccountManual(folderName, email) {
-            appendLog(`Membuka profil untuk: ${email} (Silakan login manual)...`);
+            appendLog(`Membuka profil untuk: ${email}...`);
             try {
                 const res = await fetch('/api/action', {
                     method: 'POST',
